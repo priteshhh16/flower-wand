@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flower Wand — Dual Hand Simultaneous Experience</title>
+    <meta name="description" content="Dual hand simultaneous AI hand tracking experience inspired by Flower Wand. Point with both index fingers to plant infinite blooming flowers at the same time!">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- MediaPipe Hands & Camera Utils CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #080711;
+            font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+            color: #ffffff;
+        }
+
+        .app-viewport {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background: radial-gradient(circle at center, #18142c 0%, #080711 100%);
+        }
+
+        #webcam {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+            opacity: 0.65;
+            filter: brightness(0.9) contrast(1.1) saturate(1.2);
+            z-index: 1;
+        }
+
+        #canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            transform: scaleX(-1);
+            z-index: 2;
+            pointer-events: none;
+        }
+
+        /* Top Bar Badges */
+        .top-bar {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .count-badge, .fps-badge, .hands-badge {
+            background: rgba(18, 16, 32, 0.65);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            padding: 6px 16px;
+            border-radius: 99px;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: #ffffff;
+            letter-spacing: 0.03em;
+            pointer-events: auto;
+        }
+
+        .fps-badge { color: #2ed573; }
+        .hands-badge { color: #70a1ff; }
+
+        /* Start Overlay */
+        .start-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: rgba(8, 7, 17, 0.85);
+            backdrop-filter: blur(20px);
+            transition: opacity 0.4s ease, visibility 0.4s ease;
+        }
+
+        .start-overlay.hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        .start-card {
+            text-align: center;
+            max-width: 480px;
+            padding: 40px;
+            border-radius: 28px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            box-shadow: 0 30px 60px rgba(0, 0, 0, 0.5);
+        }
+
+        .start-card h1 {
+            font-size: 28px;
+            font-weight: 700;
+            margin-bottom: 8px;
+            background: linear-gradient(135deg, #ff78b2, #ffa502, #70a1ff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .start-card p {
+            font-size: 14px;
+            color: rgba(255, 255, 255, 0.75);
+            line-height: 1.6;
+            margin-bottom: 24px;
+        }
+
+        .btn-start {
+            padding: 14px 36px;
+            font-size: 15px;
+            font-weight: 600;
+            color: #ffffff;
+            background: linear-gradient(135deg, #ff4757, #ff78b2, #70a1ff);
+            border: none;
+            border-radius: 99px;
+            cursor: pointer;
+            box-shadow: 0 10px 25px rgba(255, 71, 87, 0.4);
+            transition: transform 0.2s ease;
+        }
+
+        .btn-start:hover {
+            transform: scale(1.04);
+        }
+
+        /* Bottom Glassmorphism Control Badge */
+        .badge-container {
+            position: absolute;
+            bottom: 32px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+        }
+
+        .glass-badge {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 12px 24px;
+            border-radius: 99px;
+            background: rgba(18, 16, 32, 0.65);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
+        }
+
+        .state-indicator {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.12);
+            font-size: 16px;
+        }
+
+        .glass-badge.state-pointing { border-color: rgba(255, 120, 178, 0.6); }
+        .glass-badge.state-pointing .state-indicator { background: rgba(255, 71, 87, 0.85); }
+
+        .glass-badge.state-scatter { border-color: rgba(112, 161, 255, 0.6); }
+        .glass-badge.state-scatter .state-indicator { background: rgba(112, 161, 255, 0.85); }
+
+        .badge-text {
+            font-size: 13.5px;
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.9);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="app-viewport">
+        <video id="webcam" playsinline muted></video>
+        <canvas id="canvas"></canvas>
+
+        <div class="top-bar">
+            <div id="countBadge" class="count-badge">🌸 0 Flowers</div>
+            <div id="handsBadge" class="hands-badge">🙌 2-Hand Mode Active</div>
+            <div id="fpsBadge" class="fps-badge">60 FPS</div>
+        </div>
+
+        <div id="startOverlay" class="start-overlay">
+            <div class="start-card">
+                <span style="font-size: 52px; display: inline-block; margin-bottom: 12px;">🙌🪄🌸</span>
+                <h1>Dual Hand Flower Wand</h1>
+                <p>Use both hands simultaneously! Point with either or both index fingers to plant flowers, and open palms to scatter them into a breeze.</p>
+                <button id="startBtn" class="btn-start">✨ Start Dual Hand Experience</button>
+            </div>
+        </div>
+
+        <div class="badge-container">
+            <div id="glassBadge" class="glass-badge">
+                <span id="stateIcon" class="state-indicator">🖐️</span>
+                <span id="badgeText" class="badge-text">
+                    <strong>Point both hands</strong> to plant · <strong>Open hand</strong> to scatter
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. Canvas Setup ---
+        const video = document.getElementById('webcam');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: true });
+        const startOverlay = document.getElementById('startOverlay');
+        const startBtn = document.getElementById('startBtn');
+        const glassBadge = document.getElementById('glassBadge');
+        const stateIcon = document.getElementById('stateIcon');
+        const fpsBadge = document.getElementById('fpsBadge');
+        const countBadge = document.getElementById('countBadge');
+        const handsBadge = document.getElementById('handsBadge');
+
+        let width = window.innerWidth;
+        let height = window.innerHeight;
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- 2. FPS & Stats ---
+        let lastFrameTime = performance.now();
+        let frameCount = 0;
+        let fps = 60;
+
+        function updateStats(now) {
+            frameCount++;
+            if (now - lastFrameTime >= 500) {
+                fps = Math.round((frameCount * 1000) / (now - lastFrameTime));
+                fpsBadge.textContent = `${fps} FPS`;
+                fpsBadge.style.color = fps >= 50 ? '#2ed573' : (fps >= 30 ? '#ffa502' : '#ff4757');
+                frameCount = 0;
+                lastFrameTime = now;
+            }
+            countBadge.textContent = `🌸 ${flowers.length} Flowers`;
+        }
+
+        // --- 3. Dual Hand Exponential Moving Average Smoothing ---
+        const handsPos = [
+            { x: width * 0.4, y: height * 0.5, lastPlantTime: 0 },
+            { x: width * 0.6, y: height * 0.5, lastPlantTime: 0 }
+        ];
+        const SMOOTHING = 0.42;
+
+        // --- 4. Flower Configurations ---
+        const FLOWER_TYPES = ['rose', 'lily', 'sunflower', 'marigold', 'jasmine', 'lotus'];
+        const SPECIES_CONFIG = {
+            rose: { colors: ['#ff4757', '#e74c3c', '#ff6b8b'], center: '#800020', radius: 20 },
+            lily: { colors: ['#ffffff', '#ff78b2', '#a55eea'], center: '#ffd32a', radius: 22 },
+            sunflower: { colors: ['#ffa502', '#ffb142'], center: '#3d1e11', radius: 24 },
+            marigold: { colors: ['#ff793f', '#ffb142'], center: '#cc4e00', radius: 20 },
+            jasmine: { colors: ['#ffffff', '#f7f1e3'], center: '#78e08f', radius: 17 },
+            lotus: { colors: ['#ff5252', '#ff78b2', '#e056fd'], center: '#fff59d', radius: 23 }
+        };
+
+        const flowers = [];
+        const particles = [];
+        let hasScatterTriggered = false;
+
+        // --- 5. Flower Class ---
+        class Flower {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.species = FLOWER_TYPES[Math.floor(Math.random() * FLOWER_TYPES.length)];
+                const config = SPECIES_CONFIG[this.species];
+
+                this.color = config.colors[Math.floor(Math.random() * config.colors.length)];
+                this.centerColor = config.center;
+                this.targetSize = config.radius * (Math.random() * 0.3 + 0.85);
+                this.currentSize = 0;
+                this.bloomProgress = 0;
+                this.rotation = Math.random() * Math.PI * 2;
+
+                this.isScattering = false;
+                this.vx = 0;
+                this.vy = 0;
+                this.va = 0;
+                this.alpha = 1;
+            }
+
+            update() {
+                if (this.bloomProgress < 1) {
+                    this.bloomProgress += (1 - this.bloomProgress) * 0.18 + 0.02;
+                    if (this.bloomProgress > 1) this.bloomProgress = 1;
+                    this.currentSize = this.targetSize * this.bloomProgress;
+                }
+
+                if (this.isScattering) {
+                    this.x += this.vx;
+                    this.y += this.vy;
+                    this.vy -= 0.14;
+                    this.vx *= 0.98;
+                    this.rotation += this.va;
+                    this.alpha -= 0.018;
+                }
+            }
+
+            draw(ctx) {
+                if (this.alpha <= 0 || this.currentSize <= 0) return;
+
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, this.alpha);
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+
+                const r = this.currentSize;
+
+                switch (this.species) {
+                    case 'rose':
+                        ctx.fillStyle = this.color;
+                        ctx.beginPath();
+                        ctx.arc(0, 0, r, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.fillStyle = this.centerColor;
+                        ctx.beginPath();
+                        ctx.arc(0, 0, r * 0.4, 0, Math.PI * 2);
+                        ctx.fill();
+                        break;
+
+                    case 'lily':
+                        ctx.fillStyle = this.color;
+                        for (let i = 0; i < 6; i++) {
+                            ctx.rotate(Math.PI / 3);
+                            ctx.beginPath();
+                            ctx.ellipse(0, r * 0.65, r * 0.3, r * 0.65, 0, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                        ctx.fillStyle = this.centerColor;
+                        ctx.beginPath();
+                        ctx.arc(0, 0, r * 0.25, 0, Math.PI * 2);
+                        ctx.fill();
+                        break;
+
+                    case 'sunflower':
+                        ctx.fillStyle = this.color;
+                        for (let i = 0; i < 12; i++) {
+                            ctx.rotate(Math.PI / 6);
+                            ctx.beginPath();
+                            ctx.ellipse(0, r * 0.7, r * 0.2, r * 0.55, 0, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                        ctx.fillStyle = this.centerColor;
+                        ctx.beginPath();
+                        ctx.arc(0, 0, r * 0.5, 0, Math.PI * 2);
+                        ctx.fill();
+                        break;
+
+                    case 'marigold':
+                        ctx.fillStyle = this.color;
+                        for (let i = 0; i < 10; i++) {
+                            ctx.rotate(Math.PI / 5);
+                            ctx.beginPath();
+                            ctx.arc(0, r * 0.35, r * 0.35, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                        ctx.fillStyle = '#fffa65';
+                        ctx.beginPath();
+                        ctx.arc(0, 0, r * 0.25, 0, Math.PI * 2);
+                        ctx.fill();
+                        break;
+
+                    case 'jasmine':
+                        ctx.fillStyle = this.color;
+                        for (let i = 0; i < 5; i++) {
+                            ctx.rotate((Math.PI * 2) / 5);
+                            ctx.beginPath();
+                            ctx.ellipse(0, r * 0.55, r * 0.28, r * 0.55, 0, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                        ctx.fillStyle = this.centerColor;
+                        ctx.beginPath();
+                        ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
+                        ctx.fill();
+                        break;
+
+                    case 'lotus':
+                        ctx.fillStyle = this.color;
+                        for (let i = 0; i < 8; i++) {
+                            ctx.rotate(Math.PI / 4);
+                            ctx.beginPath();
+                            ctx.ellipse(0, r * 0.65, r * 0.3, r * 0.65, 0, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                        ctx.fillStyle = this.centerColor;
+                        ctx.beginPath();
+                        ctx.arc(0, 0, r * 0.3, 0, Math.PI * 2);
+                        ctx.fill();
+                        break;
+                }
+
+                ctx.restore();
+            }
+        }
+
+        // --- 6. Sparkle Particle Class ---
+        class SparkleParticle {
+            constructor(x, y, isExplosion = false) {
+                this.x = x;
+                this.y = y;
+                const speed = isExplosion ? (Math.random() * 6 + 2) : (Math.random() * 2 + 0.5);
+                const angle = Math.random() * Math.PI * 2;
+                this.vx = Math.cos(angle) * speed;
+                this.vy = Math.sin(angle) * speed - (isExplosion ? 1 : 0);
+                this.radius = Math.random() * 2 + 1;
+                this.color = isExplosion ? '#fffa65' : '#ffffff';
+                this.alpha = 1;
+                this.decay = Math.random() * 0.04 + 0.03;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.alpha -= this.decay;
+            }
+
+            draw(ctx) {
+                if (this.alpha <= 0) return;
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, this.alpha);
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // --- 7. Main Render Loop ---
+        function render(now) {
+            updateStats(now);
+            ctx.clearRect(0, 0, width, height);
+
+            for (let i = flowers.length - 1; i >= 0; i--) {
+                const f = flowers[i];
+                f.update();
+                f.draw(ctx);
+                if (f.alpha <= 0) flowers.splice(i, 1);
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.update();
+                p.draw(ctx);
+                if (p.alpha <= 0) particles.splice(i, 1);
+            }
+
+            requestAnimationFrame(render);
+        }
+        requestAnimationFrame(render);
+
+        // --- 8. Simultaneous Dual Hand Detection & Gesture Handling ---
+        function triggerScatterExplosion() {
+            if (flowers.length === 0) return;
+            for (let f of flowers) {
+                if (!f.isScattering) {
+                    f.isScattering = true;
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = Math.random() * 5 + 2.5;
+                    f.vx = Math.cos(angle) * speed;
+                    f.vy = Math.sin(angle) * speed - 2.5;
+                    f.va = (Math.random() - 0.5) * 0.2;
+
+                    if (particles.length < 60) {
+                        particles.push(new SparkleParticle(f.x, f.y, true));
+                    }
+                }
+            }
+        }
+
+        function onResults(results) {
+            const detectedHands = results.multiHandLandmarks ? results.multiHandLandmarks.length : 0;
+            
+            if (detectedHands === 0) {
+                handsBadge.textContent = '🖐️ Searching for Hands...';
+                updateUIState('none');
+                hasScatterTriggered = false;
+                return;
+            }
+
+            handsBadge.textContent = `🙌 ${detectedHands} ${detectedHands === 1 ? 'Hand' : 'Hands'} Active`;
+
+            let isAnyPointing = false;
+            let isAnyOpenHand = false;
+
+            const now = Date.now();
+
+            // Loop through BOTH hands simultaneously!
+            for (let idx = 0; idx < detectedHands; idx++) {
+                const landmarks = results.multiHandLandmarks[idx];
+                const wrist = landmarks[0];
+                const indexTip = landmarks[8];
+                const indexPip = landmarks[6];
+                const middleTip = landmarks[12];
+                const ringTip = landmarks[16];
+                const pinkyTip = landmarks[20];
+                const thumbTip = landmarks[4];
+
+                const rawX = indexTip.x * width;
+                const rawY = indexTip.y * height;
+
+                // Smooth coordinates per hand instance
+                const handObj = handsPos[idx] || (handsPos[idx] = { x: rawX, y: rawY, lastPlantTime: 0 });
+                handObj.x = handObj.x * (1 - SMOOTHING) + rawX * SMOOTHING;
+                handObj.y = handObj.y * (1 - SMOOTHING) + rawY * SMOOTHING;
+
+                const dIndex = Math.hypot(indexTip.x - wrist.x, indexTip.y - wrist.y);
+                const dMiddle = Math.hypot(middleTip.x - wrist.x, middleTip.y - wrist.y);
+                const dRing = Math.hypot(ringTip.x - wrist.x, ringTip.y - wrist.y);
+                const dPinky = Math.hypot(pinkyTip.x - wrist.x, pinkyTip.y - wrist.y);
+                const dThumb = Math.hypot(thumbTip.x - wrist.x, thumbTip.y - wrist.y);
+
+                const isIndexExtended = dIndex > Math.hypot(indexPip.x - wrist.x, indexPip.y - wrist.y) * 1.15;
+                const isOthersCurled = dMiddle < dIndex * 0.78 && dRing < dIndex * 0.78 && dPinky < dIndex * 0.78;
+                const isOpenHand = dIndex > 0.35 && dMiddle > 0.35 && dRing > 0.35 && dPinky > 0.35 && dThumb > 0.3;
+
+                if (isOpenHand) {
+                    isAnyOpenHand = true;
+                } else if (isIndexExtended && isOthersCurled) {
+                    isAnyPointing = true;
+                    // Plant flowers for THIS hand independently!
+                    if (now - handObj.lastPlantTime > 90) {
+                        flowers.push(new Flower(handObj.x, handObj.y));
+                        handObj.lastPlantTime = now;
+                    }
+                    if (particles.length < 50) {
+                        particles.push(new SparkleParticle(handObj.x, handObj.y));
+                    }
+                }
+            }
+
+            if (isAnyOpenHand) {
+                updateUIState('open_hand');
+                if (!hasScatterTriggered) {
+                    triggerScatterExplosion();
+                    hasScatterTriggered = true;
+                }
+            } else if (isAnyPointing) {
+                updateUIState('pointing');
+                hasScatterTriggered = false;
+            } else {
+                updateUIState('none');
+                hasScatterTriggered = false;
+            }
+        }
+
+        function updateUIState(state) {
+            glassBadge.classList.remove('state-pointing', 'state-scatter');
+
+            if (state === 'pointing') {
+                glassBadge.classList.add('state-pointing');
+                stateIcon.textContent = '☝️';
+            } else if (state === 'open_hand') {
+                glassBadge.classList.add('state-scatter');
+                stateIcon.textContent = '✋';
+            } else {
+                stateIcon.textContent = '🖐️';
+            }
+        }
+
+        // --- 9. Dual Hand Setup (maxNumHands: 2) ---
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 2, // Enable 2 Hands Simultaneously!
+            modelComplexity: 0,
+            minDetectionConfidence: 0.55,
+            minTrackingConfidence: 0.55
+        });
+
+        hands.onResults(onResults);
+
+        const camera = new Camera(video, {
+            onFrame: async () => {
+                await hands.send({ image: video });
+            },
+            width: 640,
+            height: 480
+        });
+
+        startBtn.addEventListener('click', async () => {
+            try {
+                await camera.start();
+                startOverlay.classList.add('hidden');
+            } catch (err) {
+                alert('Webcam access is required for Flower Wand. Please check camera permissions in your browser.');
+                console.error('Camera error:', err);
+            }
+        });
+    </script>
+</body>
+</html>
